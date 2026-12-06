@@ -1412,6 +1412,7 @@ const INDUSTRY_DASHBOARD_QUERIES = {
       getWhere: getScoredCompaniesWhere,
     },
   ],
+  distributor: [{ key: "distributorSummary", table: "distributor_summary" }],
 };
 
 exports.getOrganizationDashboardData = async (req, res) => {
@@ -1452,6 +1453,10 @@ exports.getOrganizationDashboardData = async (req, res) => {
 
     const results = await Promise.all(queryConfigs.map((q) => runQuery(q)));
     const data = Object.fromEntries(queryConfigs.map((q, i) => [q.key, results[i]]));
+    console.log(
+      `Dashboard data for industry=${industry} org=${org_id}:`,
+      JSON.stringify(data, null, 2)
+    );
     return res.status(200).json(data);
   } catch (error) {
     console.error("Error fetching organization dashboard data:", error);

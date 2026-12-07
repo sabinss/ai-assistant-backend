@@ -1415,6 +1415,89 @@ const INDUSTRY_DASHBOARD_QUERIES = {
   distributor: [{ key: "distributorSummary", table: "distributor_summary" }],
 };
 
+const isAiAssigned = (assignedTo) => {
+  const value = String(assignedTo || "")
+    .trim()
+    .toLowerCase();
+  if (!value) return false;
+  // AI assignee markers vs human reps (e.g. "Sofia Ramirez", "Ethan Cole")
+  return (
+    value.includes("ai") ||
+    value.includes("agent") ||
+    value.includes("bot") ||
+    value.startsWith("ai ") ||
+    value.endsWith(" ai")
+  );
+};
+
+/**
+ * Build card metrics for distributor dashboard from distributor_summary rows.
+ * Card	Logic
+    Very High
+    opportunity_score >= 80
+    Churn Risk
+    churn_score >= 70
+    Sales Opportunities
+    opportunity_score >= 60
+    Dormant
+    status Dormant/Inactive or last_purchase_days > 90
+    AI Agent Assigned
+    assigned_to contains ai / agent / bot
+    Total Customers
+    all rows
+ */
+const buildDistributorDashboardPayload = (customers = []) => {
+  const rows = Array.isArray(customers) ? customers : [];
+
+  const veryHigh = rows.filter((row) => Number(row.opportunity_score) >= 80);
+  const churnRisk = rows.filter((row) => Number(row.churn_score) >= 70);
+  const salesOpportunities = rows.filter((row) => Number(row.opportunity_score) >= 60);
+  const dormant = rows.filter((row) => {
+    const status = String(row.customer_status || "")
+      .trim()
+      .toLowerCase();
+    const days = Number(row.last_purchase_days);
+    return status === "dormant" || status === "inactive" || (!Number.isNaN(days) && days > 90);
+  });
+  const aiAgentAssigned = rows.filter((row) => isAiAssigned(row.assigned_to));
+
+  return {
+    cards: [
+      { key: "veryHigh", label: "Very High", count: veryHigh.length },
+      { key: "churnRisk", label: "Churn Risk", count: churnRisk.length },
+      {
+        key: "salesOpportunities",
+        label: "Sales Opportunities",
+        count: salesOpportunities.length,
+      },
+      { key: "dormant", label: "Dormant", count: dormant.length },
+      {
+        key: "aiAgentAssigned",
+        label: "AI Agent Assigned",
+        count: aiAgentAssigned.length,
+      },
+      { key: "totalCustomers", label: "Total Customers", count: rows.length },
+    ],
+    counts: {
+      veryHigh: veryHigh.length,
+      churnRisk: churnRisk.length,
+      salesOpportunities: salesOpportunities.length,
+      dormant: dormant.length,
+      aiAgentAssigned: aiAgentAssigned.length,
+      totalCustomers: rows.length,
+    },
+    // Filtered lists for drill-down if client needs them
+    groups: {
+      veryHigh,
+      churnRisk,
+      salesOpportunities,
+      dormant,
+      aiAgentAssigned,
+    },
+    customers: rows,
+  };
+};
+
 exports.getOrganizationDashboardData = async (req, res) => {
   try {
     const industry = (req.query.industry || "").trim().toLowerCase();
@@ -1452,7 +1535,15 @@ exports.getOrganizationDashboardData = async (req, res) => {
     };
 
     const results = await Promise.all(queryConfigs.map((q) => runQuery(q)));
-    const data = Object.fromEntries(queryConfigs.map((q, i) => [q.key, results[i]]));
+    let data = Object.fromEntries(queryConfigs.map((q, i) => [q.key, results[i]]));
+
+    // Distributor: shape data into card metrics for the client UI
+    if (industry === "distributor") {
+      data = {
+        distributorSummary: buildDistributorDashboardPayload(data.distributorSummary),
+      };
+    }
+
     console.log(
       `Dashboard data for industry=${industry} org=${org_id}:`,
       JSON.stringify(data, null, 2)

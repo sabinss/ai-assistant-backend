@@ -1420,14 +1420,8 @@ const isAiAssigned = (assignedTo) => {
     .trim()
     .toLowerCase();
   if (!value) return false;
-  // AI assignee markers vs human reps (e.g. "Sofia Ramirez", "Ethan Cole")
-  return (
-    value.includes("ai") ||
-    value.includes("agent") ||
-    value.includes("bot") ||
-    value.startsWith("ai ") ||
-    value.endsWith(" ai")
-  );
+  // Match "Ai Agent" (case-insensitive)
+  return value.includes("ai agent");
 };
 
 /**
@@ -1436,13 +1430,13 @@ const isAiAssigned = (assignedTo) => {
     Very High
     opportunity_score >= 80
     Churn Risk
-    churn_score >= 70
+    churn_score IN (100, 75) — same as scored_companies "Might be leaving" / "Drifting away"
     Sales Opportunities
-    opportunity_score >= 60
+    opportunity_score IN (100, 75) — same as scored_companies "May want treatment" (expansion_opp_score)
     Dormant
     status Dormant/Inactive or last_purchase_days > 90
     AI Agent Assigned
-    assigned_to contains ai / agent / bot
+    assigned_to contains "ai agent" (lowercase check)
     Total Customers
     all rows
  */
@@ -1450,8 +1444,16 @@ const buildDistributorDashboardPayload = (customers = []) => {
   const rows = Array.isArray(customers) ? customers : [];
 
   const veryHigh = rows.filter((row) => Number(row.opportunity_score) >= 80);
-  const churnRisk = rows.filter((row) => Number(row.churn_score) >= 70);
-  const salesOpportunities = rows.filter((row) => Number(row.opportunity_score) >= 60);
+  // Same rule as getScoredCompaniesWhere for "might be leaving" / "drifting away"
+  const churnRisk = rows.filter((row) => {
+    const score = Number(row.churn_score);
+    return score === 100 || score === 75;
+  });
+  // Same rule as getScoredCompaniesWhere for "may want treatment" (expansion_opp_score)
+  const salesOpportunities = rows.filter((row) => {
+    const score = Number(row.opportunity_score);
+    return score === 100 || score === 75;
+  });
   const dormant = rows.filter((row) => {
     const status = String(row.customer_status || "")
       .trim()
@@ -1551,6 +1553,52 @@ exports.getOrganizationDashboardData = async (req, res) => {
     return res.status(200).json(data);
   } catch (error) {
     console.error("Error fetching organization dashboard data:", error);
+    return res.status(500).json({ message: "Internal Server Error", error: error.message });
+  }
+};
+
+/**
+ * GET /organization/dashboard/data/distributor?company_id=
+ * Single customer row from distributor_summary by company_id
+ */
+exports.getDistributorDashboardDataCustomerDetails = async (req, res) => {
+  try {
+    const company_id = (req.query.company_id || "").trim();
+    if (!company_id) {
+      return res.status(400).json({ message: "company_id query param is required" });
+    }
+
+    if (!req.user?.organization) {
+      return res.status(400).json({ message: "Organization id required" });
+    }
+
+    const org_id = req.user.organization.toString();
+    const companyIdLiteral = String(company_id).replace(/'/g, "''");
+    const session_id = Math.floor(1000 + Math.random() * 9000);
+    const sql_query = `SELECT * FROM db${org_id}.distributor_summary WHERE company_id = '${companyIdLiteral}'`;
+
+    console.log("sql_query", sql_query);
+    const url =
+      process.env.AI_AGENT_SERVER_URI +
+      `/run-sql-query?sql_query=${encodeURIComponent(
+        sql_query
+      )}&session_id=${session_id}&org_id=${org_id}`;
+
+    const response = await axiosInstance.post(url, {}, { timeout: 300000 });
+    if (response?.data?.error) {
+      return res.status(502).json({
+        message: "SQL query failed",
+        error: response.data.error,
+      });
+    }
+
+    const resultSet = response?.data?.result?.result_set;
+    console.log("Distributor Dashboard Data Customer Details", JSON.stringify(resultSet, null, 2));
+    return res.status(200).json({
+      data: Array.isArray(resultSet) ? resultSet : [],
+    });
+  } catch (error) {
+    console.error("Error fetching distributor customer details:", error);
     return res.status(500).json({ message: "Internal Server Error", error: error.message });
   }
 };

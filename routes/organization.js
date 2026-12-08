@@ -59,6 +59,12 @@ module.exports = (app) => {
   );
 
   app.get(
+    `${process.env.APP_URL}/organization/dashboard/data/distributor`,
+    authUser,
+    ctl.getDistributorDashboardDataCustomerDetails
+  );
+
+  app.get(
     `${process.env.APP_URL}/organization/google-users`,
     // verifySameOrganization,
     verifyGoogleAuthUser,

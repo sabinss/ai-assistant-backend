@@ -1412,7 +1412,7 @@ const INDUSTRY_DASHBOARD_QUERIES = {
       getWhere: getScoredCompaniesWhere,
     },
   ],
-  distributor: [{ key: "distributorSummary", table: "distributor_summary" }],
+  distributor: [{ key: "distributorSummary", table: "customer360" }],
 };
 
 const isAiAssigned = (assignedTo) => {

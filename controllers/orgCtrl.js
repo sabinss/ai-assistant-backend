@@ -1412,7 +1412,10 @@ const INDUSTRY_DASHBOARD_QUERIES = {
       getWhere: getScoredCompaniesWhere,
     },
   ],
-  distributor: [{ key: "distributorSummary", table: "customer360" }],
+  distributor: [
+    { key: "distributorSummary", table: "customer360" },
+    { key: "countView", table: "customer_dashboard" },
+  ],
 };
 
 const isAiAssigned = (assignedTo) => {
@@ -1542,7 +1545,11 @@ exports.getOrganizationDashboardData = async (req, res) => {
     // Distributor: shape data into card metrics for the client UI
     if (industry === "distributor") {
       data = {
-        distributorSummary: buildDistributorDashboardPayload(data.distributorSummary),
+        distributorSummary: {
+          ...buildDistributorDashboardPayload(data.distributorSummary),
+          // Pre-aggregated counts from customer_dashboard (unchanged computed counts still returned)
+          countView: Array.isArray(data.countView) ? data.countView : [],
+        },
       };
     }
 

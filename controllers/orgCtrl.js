@@ -1418,87 +1418,13 @@ const INDUSTRY_DASHBOARD_QUERIES = {
   ],
 };
 
-const isAiAssigned = (assignedTo) => {
-  const value = String(assignedTo || "")
-    .trim()
-    .toLowerCase();
-  if (!value) return false;
-  // Match "Ai Agent" (case-insensitive)
-  return value.includes("ai agent");
-};
-
 /**
- * Build card metrics for distributor dashboard from distributor_summary rows.
- * Card	Logic
-    Very High
-    opportunity_score >= 80
-    Churn Risk
-    churn_score IN (100, 75) — same as scored_companies "Might be leaving" / "Drifting away"
-    Sales Opportunities
-    opportunity_score IN (100, 75) — same as scored_companies "May want treatment" (expansion_opp_score)
-    Dormant
-    status Dormant/Inactive or last_purchase_days > 90
-    AI Agent Assigned
-    assigned_to contains "ai agent" (lowercase check)
-    Total Customers
-    all rows
+ * Distributor dashboard payload from customer360 rows.
+ * Card counts come from customer_dashboard (countView), not computed here.
  */
 const buildDistributorDashboardPayload = (customers = []) => {
   const rows = Array.isArray(customers) ? customers : [];
-
-  const veryHigh = rows.filter((row) => Number(row.opportunity_score) >= 80);
-  // Same rule as getScoredCompaniesWhere for "might be leaving" / "drifting away"
-  const churnRisk = rows.filter((row) => {
-    const score = Number(row.churn_score);
-    return score === 100 || score === 75;
-  });
-  // Same rule as getScoredCompaniesWhere for "may want treatment" (expansion_opp_score)
-  const salesOpportunities = rows.filter((row) => {
-    const score = Number(row.opportunity_score);
-    return score === 100 || score === 75;
-  });
-  const dormant = rows.filter((row) => {
-    const status = String(row.customer_status || "")
-      .trim()
-      .toLowerCase();
-    const days = Number(row.last_purchase_days);
-    return status === "dormant" || status === "inactive" || (!Number.isNaN(days) && days > 90);
-  });
-  const aiAgentAssigned = rows.filter((row) => isAiAssigned(row.assigned_to));
-
   return {
-    cards: [
-      { key: "veryHigh", label: "Very High", count: veryHigh.length },
-      { key: "churnRisk", label: "Churn Risk", count: churnRisk.length },
-      {
-        key: "salesOpportunities",
-        label: "Sales Opportunities",
-        count: salesOpportunities.length,
-      },
-      { key: "dormant", label: "Dormant", count: dormant.length },
-      {
-        key: "aiAgentAssigned",
-        label: "AI Agent Assigned",
-        count: aiAgentAssigned.length,
-      },
-      { key: "totalCustomers", label: "Total Customers", count: rows.length },
-    ],
-    counts: {
-      veryHigh: veryHigh.length,
-      churnRisk: churnRisk.length,
-      salesOpportunities: salesOpportunities.length,
-      dormant: dormant.length,
-      aiAgentAssigned: aiAgentAssigned.length,
-      totalCustomers: rows.length,
-    },
-    // Filtered lists for drill-down if client needs them
-    groups: {
-      veryHigh,
-      churnRisk,
-      salesOpportunities,
-      dormant,
-      aiAgentAssigned,
-    },
     customers: rows,
   };
 };
@@ -1547,7 +1473,7 @@ exports.getOrganizationDashboardData = async (req, res) => {
       data = {
         distributorSummary: {
           ...buildDistributorDashboardPayload(data.distributorSummary),
-          // Pre-aggregated counts from customer_dashboard (unchanged computed counts still returned)
+          // Counts from customer_dashboard
           countView: Array.isArray(data.countView) ? data.countView : [],
         },
       };
@@ -1561,6 +1487,74 @@ exports.getOrganizationDashboardData = async (req, res) => {
   } catch (error) {
     console.error("Error fetching organization dashboard data:", error);
     return res.status(500).json({ message: "Internal Server Error", error: error.message });
+  }
+};
+
+/**
+ * POST /organization/dashboard/data/distributor/status
+ * Body: { company_id, customer_status: "Reject" | "Complete" }
+ * Updates customer360.customer_status for the given company_id
+ */
+exports.updateDistributorCustomerStatus = async (req, res) => {
+  try {
+    if (!req.user?.organization) {
+      return res.status(400).json({ message: "Organization id required" });
+    }
+
+    const company_id = String(req.body?.company_id || "").trim();
+    const rawStatus = String(req.body?.customer_status || "").trim();
+
+    if (!company_id) {
+      return res.status(400).json({ message: "company_id is required" });
+    }
+    if (!rawStatus) {
+      return res.status(400).json({ message: "customer_status is required" });
+    }
+
+    const allowedStatuses = { reject: "Reject", complete: "Complete" };
+    const customer_status = allowedStatuses[rawStatus.toLowerCase()];
+    if (!customer_status) {
+      return res.status(400).json({
+        message: "customer_status must be 'Reject' or 'Complete'",
+      });
+    }
+
+    const org_id = req.user.organization.toString();
+    const companyIdLiteral = company_id.replace(/'/g, "''");
+    const statusLiteral = customer_status.replace(/'/g, "''");
+    const session_id = Math.floor(1000 + Math.random() * 9000);
+    const sql_query = `UPDATE db${org_id}.customer360 SET customer_status = '${statusLiteral}' WHERE company_id = '${companyIdLiteral}'`;
+
+    console.log("sql_query", sql_query);
+    const url =
+      process.env.AI_AGENT_SERVER_URI +
+      `/run-sql-query?sql_query=${encodeURIComponent(
+        sql_query
+      )}&session_id=${session_id}&org_id=${org_id}`;
+
+    const response = await axiosInstance.post(url, {}, { timeout: 300000 });
+    if (response?.data?.error) {
+      return res.status(502).json({
+        message: "Failed to update customer status",
+        error: response.data.error,
+        success: false,
+      });
+    }
+
+    return res.status(200).json({
+      message: "Customer status updated successfully",
+      company_id,
+      customer_status,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error updating distributor customer status:", error?.message);
+    const status = error?.response?.status || 500;
+    return res.status(status).json({
+      message: "Failed to update customer status",
+      error: error?.response?.data?.error || error.message,
+      success: false,
+    });
   }
 };
 

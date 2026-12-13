@@ -1419,13 +1419,41 @@ const INDUSTRY_DASHBOARD_QUERIES = {
 };
 
 /**
+ * Bucket a score into normal / high / veryHigh.
+ * - normal:    < 70
+ * - high:      70–90 inclusive
+ * - veryHigh:  > 90
+ */
+const scoreBucket = (value) => {
+  const score = Number(value);
+  if (Number.isNaN(score) || score < 70) return "normal";
+  if (score <= 90) return "high";
+  return "veryHigh";
+};
+
+const emptyScoreCounts = () => ({ veryHigh: 0, high: 0, normal: 0 });
+
+/**
  * Distributor dashboard payload from customer360 rows.
- * Card counts come from customer_dashboard (countView), not computed here.
+ * countView comes from customer_dashboard; scoreCounts derived from all rows.
  */
 const buildDistributorDashboardPayload = (customers = []) => {
   const rows = Array.isArray(customers) ? customers : [];
+
+  const churnScore = emptyScoreCounts();
+  const opportunityScore = emptyScoreCounts();
+
+  for (const row of rows) {
+    churnScore[scoreBucket(row.churn_score)] += 1;
+    opportunityScore[scoreBucket(row.opportunity_score)] += 1;
+  }
+
   return {
     customers: rows,
+    scoreCounts: {
+      churnScore,
+      opportunityScore,
+    },
   };
 };
 

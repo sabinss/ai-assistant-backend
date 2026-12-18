@@ -1569,6 +1569,31 @@ exports.updateDistributorCustomerStatus = async (req, res) => {
       });
     }
 
+    // Verify update landed in DB
+    const verifySessionId = Math.floor(1000 + Math.random() * 9000);
+    const verifySql = `SELECT company_id, customer_status FROM db${org_id}.customer360 WHERE company_id = '${companyIdLiteral}'`;
+    const verifyUrl =
+      process.env.AI_AGENT_SERVER_URI +
+      `/run-sql-query?sql_query=${encodeURIComponent(
+        verifySql
+      )}&session_id=${verifySessionId}&org_id=${org_id}`;
+
+    const verifyResponse = await axiosInstance.post(verifyUrl, {}, { timeout: 300000 });
+    const verifyRows = verifyResponse?.data?.result?.result_set;
+    console.log(
+      "Distributor customer status after update:",
+      JSON.stringify(
+        {
+          company_id,
+          requested_status: customer_status,
+          db_rows: Array.isArray(verifyRows) ? verifyRows : [],
+          verify_error: verifyResponse?.data?.error || null,
+        },
+        null,
+        2
+      )
+    );
+
     return res.status(200).json({
       message: "Customer status updated successfully",
       company_id,

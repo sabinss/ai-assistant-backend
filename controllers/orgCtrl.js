@@ -1520,8 +1520,8 @@ exports.getOrganizationDashboardData = async (req, res) => {
 
 /**
  * POST /organization/dashboard/data/distributor/status
- * Body: { company_id, customer_status: "Reject" | "Complete" }
- * Updates customer360.customer_status for the given company_id
+ * Body: { company_id, action_id, customer_status: "Reject" | "Complete" }
+ * Updates main.actions.status for action_id (from customer360) under tenant_id
  */
 exports.updateDistributorCustomerStatus = async (req, res) => {
   try {
@@ -1531,6 +1531,10 @@ exports.updateDistributorCustomerStatus = async (req, res) => {
 
     const company_id = String(req.body?.company_id || "").trim();
     const rawStatus = String(req.body?.customer_status || "").trim();
+    const action_id = String(req.body?.action_id || "").trim();
+    if (!action_id) {
+      return res.status(400).json({ message: "action_id is required" });
+    }
 
     if (!company_id) {
       return res.status(400).json({ message: "company_id is required" });
@@ -1548,10 +1552,11 @@ exports.updateDistributorCustomerStatus = async (req, res) => {
     }
 
     const org_id = req.user.organization.toString();
-    const companyIdLiteral = company_id.replace(/'/g, "''");
+    const tenantIdLiteral = org_id.replace(/'/g, "''");
+    const actionIdLiteral = action_id.replace(/'/g, "''");
     const statusLiteral = customer_status.replace(/'/g, "''");
     const session_id = Math.floor(1000 + Math.random() * 9000);
-    const sql_query = `UPDATE db${org_id}.customer360 SET customer_status = '${statusLiteral}' WHERE company_id = '${companyIdLiteral}'`;
+    const sql_query = `UPDATE main.actions a SET status = '${statusLiteral}' WHERE a.tenant_id = '${tenantIdLiteral}' AND a.id = '${actionIdLiteral}'`;
 
     console.log("sql_query", sql_query);
     const url =
@@ -1571,7 +1576,7 @@ exports.updateDistributorCustomerStatus = async (req, res) => {
 
     // Verify update landed in DB
     const verifySessionId = Math.floor(1000 + Math.random() * 9000);
-    const verifySql = `SELECT company_id, customer_status FROM db${org_id}.customer360 WHERE company_id = '${companyIdLiteral}'`;
+    const verifySql = `SELECT id, tenant_id, status FROM main.actions a WHERE a.tenant_id = '${tenantIdLiteral}' AND a.id = '${actionIdLiteral}'`;
     const verifyUrl =
       process.env.AI_AGENT_SERVER_URI +
       `/run-sql-query?sql_query=${encodeURIComponent(
@@ -1581,10 +1586,11 @@ exports.updateDistributorCustomerStatus = async (req, res) => {
     const verifyResponse = await axiosInstance.post(verifyUrl, {}, { timeout: 300000 });
     const verifyRows = verifyResponse?.data?.result?.result_set;
     console.log(
-      "Distributor customer status after update:",
+      "Distributor action status after update:",
       JSON.stringify(
         {
           company_id,
+          action_id,
           requested_status: customer_status,
           db_rows: Array.isArray(verifyRows) ? verifyRows : [],
           verify_error: verifyResponse?.data?.error || null,
@@ -1597,6 +1603,7 @@ exports.updateDistributorCustomerStatus = async (req, res) => {
     return res.status(200).json({
       message: "Customer status updated successfully",
       company_id,
+      action_id,
       customer_status,
       success: true,
     });

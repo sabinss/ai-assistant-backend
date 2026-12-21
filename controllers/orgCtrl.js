@@ -1543,7 +1543,7 @@ exports.updateDistributorCustomerStatus = async (req, res) => {
       return res.status(400).json({ message: "customer_status is required" });
     }
 
-    const allowedStatuses = { reject: "Reject", complete: "Complete" };
+    const allowedStatuses = { reject: "Reject", complete: "Completed" };
     const customer_status = allowedStatuses[rawStatus.toLowerCase()];
     if (!customer_status) {
       return res.status(400).json({

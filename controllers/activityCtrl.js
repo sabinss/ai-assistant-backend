@@ -593,7 +593,9 @@ exports.getActivityEmailById = async (req, res) => {
     const dataQuery = `
       SELECT * FROM db${org_id}.messages m
       WHERE ${whereClause}
-      ORDER BY m.created_at DESC
+      ORDER BY m.created_at DESC,
+               CASE WHEN LOWER(m.direction) = 'inbound' THEN 0 ELSE 1 END,
+               m.id
       LIMIT ${limit} OFFSET ${offset}
     `;
     const countQuery = `SELECT COUNT(*) AS total FROM db${org_id}.messages m WHERE ${whereClause}`;

@@ -489,7 +489,7 @@ exports.getActivityCompanyById = async (req, res) => {
     const dataQuery = `
       SELECT * FROM db${org_id}.messages m
       WHERE ${whereClause}
-      ORDER BY m.updated_at ASC
+      ORDER BY m.created_at DESC
       LIMIT ${limit} OFFSET ${offset}
     `;
     const countQuery = `SELECT COUNT(*) AS total FROM db${org_id}.messages m WHERE ${whereClause}`;
@@ -593,7 +593,7 @@ exports.getActivityEmailById = async (req, res) => {
     const dataQuery = `
       SELECT * FROM db${org_id}.messages m
       WHERE ${whereClause}
-      ORDER BY m.updated_at ASC
+      ORDER BY m.created_at DESC
       LIMIT ${limit} OFFSET ${offset}
     `;
     const countQuery = `SELECT COUNT(*) AS total FROM db${org_id}.messages m WHERE ${whereClause}`;
